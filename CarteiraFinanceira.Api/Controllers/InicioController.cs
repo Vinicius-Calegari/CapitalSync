@@ -11,7 +11,7 @@ public class InicioController : ControllerBase
     {
         return Ok(new
         {
-            projeto = "Carteira Financeira Dashboard",
+            projeto = "CapitalSync",
             descricao = "Aplicacao full stack em C# com painel web, consultas multiplas e historico de precos.",
             provedor = "Alpha Vantage + brapi",
             stack = new[]

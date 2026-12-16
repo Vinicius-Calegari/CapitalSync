@@ -64,9 +64,14 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
 
     private async Task<ConsultaAtivoDetalhadaResponse> ResolverConsultaAsync(string ativo, int periodoDias)
     {
+        // A provider refusal (limit, key) is remembered so the final error tells
+        // the real cause instead of "not found".
+        ProvedorIndisponivelException? recusa = null;
+
         if (PareceCriptomoeda(ativo))
         {
             try { return await ConsultarCriptomoedaAsync(ativo, periodoDias); }
+            catch (ProvedorIndisponivelException ex) { recusa = ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
         }
 
@@ -79,11 +84,13 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
         try { return await ConsultarAcaoInternacionalAsync(ativo, periodoDias); }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException)
         {
+            if (ex is ProvedorIndisponivelException provedor) recusa ??= provedor;
             if (!PareceTickerB3(ativo))
             {
                 try { return await ConsultarAcaoBrasileiraAsync(ativo, periodoDias); }
                 catch (Exception brEx) when (brEx is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
             }
+            if (recusa is not null) throw recusa;
             throw new KeyNotFoundException($"O ativo '{ativo}' nao foi encontrado nas fontes disponiveis.");
         }
     }
@@ -160,6 +167,6 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
     private static long ParseLong(string? value) => long.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var result) ? result : 0;
     private static long ParseLongFlexivel(string? value) => (long)ParseDecimal(value);
     private static string MapearPeriodoBrapi(int dias) => dias <= 7 ? "7d" : dias <= 30 ? "1mo" : dias <= 90 ? "3mo" : "6mo";
-    private static void ValidarRespostaAlphaVantage(string? information, string? note, string? error) { var msg = PrimeiroNaoVazio(error, note, information); if (!string.IsNullOrWhiteSpace(msg)) throw new InvalidOperationException(msg); }
+    private static void ValidarRespostaAlphaVantage(string? information, string? note, string? error) { var msg = PrimeiroNaoVazio(error, note, information); if (string.IsNullOrWhiteSpace(msg)) return; throw (Exception?)ProvedorIndisponivelException.DeAlphaVantage(msg) ?? new InvalidOperationException(msg); }
     private static string TraduzirMensagem(string mensagem) => mensagem;
 }
