@@ -22,3 +22,7 @@ appsettings.Local.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Build outputs and local tool state (never commit)
+artifacts/
+.appdata/
