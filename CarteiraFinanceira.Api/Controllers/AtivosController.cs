@@ -41,26 +41,24 @@ public class AtivosController(IConsultaAtivoService consultaAtivoService) : Cont
         }
         catch (ProvedorIndisponivelException ex)
         {
+            // The provider's own text can contain the API key: never send it to the browser.
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new ApiErrorResponse
             {
-                Mensagem = ex.Message,
-                Detalhes = ex.Detalhe
+                Mensagem = ex.Message
             });
         }
         catch (HttpRequestException ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new ApiErrorResponse
             {
-                Mensagem = "N\u00e3o foi poss\u00edvel obter dados da API externa.",
-                Detalhes = ex.Message
+                Mensagem = "N\u00e3o foi poss\u00edvel obter dados da API externa."
             });
         }
         catch (Exception ex)
         {
             return BadRequest(new ApiErrorResponse
             {
-                Mensagem = "N\u00e3o foi poss\u00edvel concluir a consulta.",
-                Detalhes = ex.Message
+                Mensagem = "N\u00e3o foi poss\u00edvel concluir a consulta."
             });
         }
     }
@@ -90,8 +88,7 @@ public class AtivosController(IConsultaAtivoService consultaAtivoService) : Cont
         {
             return BadRequest(new ApiErrorResponse
             {
-                Mensagem = "N\u00e3o foi poss\u00edvel concluir a consulta em lote.",
-                Detalhes = ex.Message
+                Mensagem = "N\u00e3o foi poss\u00edvel concluir a consulta em lote."
             });
         }
     }
