@@ -109,10 +109,11 @@ public partial class MercadoFinanceiroService
         };
     }
 
-    private async Task<ConsultaAtivoDetalhadaResponse> ConsultarAcaoTwelveDataAsync(string ativo, int periodoDias)
+    /// <summary>US stocks ("AAPL") or, with <paramref name="cripto"/>, a coin quoted in dollars ("BTC/USD").</summary>
+    private async Task<ConsultaAtivoDetalhadaResponse> ConsultarAcaoTwelveDataAsync(string ativo, int periodoDias, bool cripto = false)
     {
         if (_twelveDataApiKey is null) throw new InvalidOperationException("Twelve Data nao configurada.");
-        var simbolo = Uri.EscapeDataString(ativo);
+        var simbolo = Uri.EscapeDataString(cripto ? $"{ativo}/USD" : ativo);
         var chave = Uri.EscapeDataString(_twelveDataApiKey);
 
         var cotacao = JsonSerializer.Deserialize<TwelveDataQuoteResponse>(
@@ -139,10 +140,10 @@ public partial class MercadoFinanceiroService
         {
             Ativo = new AtivoFinanceiroResponse
             {
-                Codigo = PrimeiroNaoVazio(cotacao.Symbol, ativo).ToUpperInvariant(),
-                NomeAtivo = PrimeiroNaoVazio(cotacao.Name, ResolverNomeConhecido(ativo)),
-                TipoAtivo = "Acao",
-                Mercado = PrimeiroNaoVazio(cotacao.Exchange, "EUA"),
+                Codigo = cripto ? ativo.ToUpperInvariant() : PrimeiroNaoVazio(cotacao.Symbol, ativo).ToUpperInvariant(),
+                NomeAtivo = cripto && CoinGeckoIds.TryGetValue(ativo, out var moeda) ? moeda.Nome : PrimeiroNaoVazio(cotacao.Name, ResolverNomeConhecido(ativo)),
+                TipoAtivo = cripto ? "Criptomoeda" : "Acao",
+                Mercado = cripto ? "Cripto" : PrimeiroNaoVazio(cotacao.Exchange, "EUA"),
                 PrecoAtual = Numero(cotacao.Close),
                 VariacaoAbsoluta = decimal.Round(Numero(cotacao.Change), 2),
                 VariacaoPercentual = decimal.Round(Numero(cotacao.PercentChange), 2),
@@ -152,7 +153,7 @@ public partial class MercadoFinanceiroService
                 MinimaDia = Numero(cotacao.Low),
                 FechamentoAnterior = Numero(cotacao.PreviousClose),
                 Volume = (long)Numero(cotacao.Volume),
-                StatusMercado = cotacao.IsMarketOpen == true ? "Mercado aberto" : "Mercado fechado",
+                StatusMercado = cripto ? "Negociada 24 horas" : cotacao.IsMarketOpen == true ? "Mercado aberto" : "Mercado fechado",
                 OrigemConsulta = "Twelve Data",
                 UltimaAtualizacaoUtc = ParseDateOrUtcNow(cotacao.DateTime)
             },
