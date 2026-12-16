@@ -27,6 +27,15 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddHttpClient<IConsultaAtivoService, MercadoFinanceiroService>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
+    // CoinGecko refuses requests without a User-Agent (HTTP 403).
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("CapitalSync/1.0");
+});
+
+builder.Services.AddHttpClient<BuscaAtivosService>(client =>
+{
+    // Suggestions must feel instant: give up quickly and fall back to the fixed list.
+    client.Timeout = TimeSpan.FromSeconds(4);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("CapitalSync/1.0");
 });
 
 var app = builder.Build();

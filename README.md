@@ -48,7 +48,8 @@ O backend concentra resolução de símbolos, chamadas HTTP, normalização dos 
 | Método | Endpoint | Objetivo |
 |---|---|---|
 | GET | `/api/inicio/status` | status da aplicação |
-| GET | `/api/ativos/sugestoes` | sugestões de símbolos |
+| GET | `/api/ativos/sugestoes` | atalhos da página inicial |
+| GET | `/api/ativos/buscar?termo=banco` | sugestões enquanto digita (código ou nome) |
 | GET | `/api/ativos/consultar?ativo=WEGE3&periodo=30` | consulta individual |
 | GET | `/api/ativos/consultar?ativo=AAPL&periodo=30` | ativo internacional |
 | GET | `/api/ativos/consultar?ativo=BTC&periodo=90` | criptomoeda |
@@ -68,6 +69,17 @@ dotnet run
 ```
 
 Em containers/produção use `AlphaVantage__ApiKey`.
+
+### Fontes de dados e chaves
+
+| Mercado | Fonte principal | Reserva | Variável em produção |
+|---|---|---|---|
+| B3 | brapi | — | `Brapi__Token` (sem ela, só PETR4, VALE3, ITUB4 e MGLU3) |
+| Ações dos EUA | Twelve Data (800 consultas/dia grátis) | Alpha Vantage | `TwelveData__ApiKey` |
+| Criptomoedas | CoinGecko (sem chave) | Alpha Vantage | `CoinGecko__ApiKey` (opcional, aumenta o limite por minuto) |
+| Reserva | Alpha Vantage (25 consultas/dia) | — | `AlphaVantage__ApiKey` |
+
+Localmente, use `dotnet user-secrets set "Brapi:Token" "..."` e equivalentes. Quando um provedor recusa (chave ausente, inválida ou limite), a API responde 503 com a causa, sem repassar o texto original do provedor.
 
 ## Segurança
 
