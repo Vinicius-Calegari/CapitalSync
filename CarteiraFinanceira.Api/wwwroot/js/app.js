@@ -5,90 +5,142 @@ const state = {
     watchlist: [],
     errosLote: [],
     sugestoes: [],
-    statusApi: null
+    hoverIndex: null
 };
 
 const storageKeys = {
     watchlist: "carteira-financeira-watchlist",
-    periodo: "carteira-financeira-periodo"
+    periodo: "carteira-financeira-periodo",
+    ultimo: "capitalsync-ultimo-ativo",
+    tema: "capitalsync-tema"
 };
 
+// The first asset shown: a B3 stock, served by brapi without an API key.
+const ATIVO_INICIAL = "PETR4";
+
 const fallbackSuggestions = [
-    { codigo: "AAPL", nome: "Apple", categoria: "Acoes internacionais" },
-    { codigo: "MSFT", nome: "Microsoft", categoria: "Tecnologia" },
     { codigo: "PETR4", nome: "Petrobras", categoria: "Bolsa brasileira" },
     { codigo: "VALE3", nome: "Vale", categoria: "Bolsa brasileira" },
+    { codigo: "AAPL", nome: "Apple", categoria: "Ações internacionais" },
+    { codigo: "MSFT", nome: "Microsoft", categoria: "Tecnologia" },
     { codigo: "BTC", nome: "Bitcoin", categoria: "Criptomoedas" },
     { codigo: "ETH", nome: "Ethereum", categoria: "Criptomoedas" }
 ];
 
+const CHART = { width: 860, height: 340, top: 16, bottom: 16 };
+
+const $ = (id) => document.getElementById(id);
 const refs = {
-    form: document.getElementById("search-form"),
-    input: document.getElementById("asset-input"),
-    button: document.getElementById("search-button"),
-    quickChips: document.getElementById("quick-chips"),
-    loadingState: document.getElementById("loading-state"),
-    loadingText: document.getElementById("loading-text"),
-    errorState: document.getElementById("error-state"),
-    watchlist: document.getElementById("watchlist"),
-    batchErrors: document.getElementById("batch-errors"),
-    periodSwitch: document.getElementById("period-switch"),
-    chart: document.getElementById("price-chart"),
-    sourceProvider: document.getElementById("source-provider"),
-    overviewSymbol: document.getElementById("overview-symbol"),
-    overviewName: document.getElementById("overview-name"),
-    overviewCount: document.getElementById("overview-count"),
-    overviewPeriod: document.getElementById("overview-period"),
-    overviewUpdated: document.getElementById("overview-updated"),
-    assetName: document.getElementById("asset-name"),
-    assetCode: document.getElementById("asset-code"),
-    assetType: document.getElementById("asset-type"),
-    assetMarket: document.getElementById("asset-market"),
-    assetPrice: document.getElementById("asset-price"),
-    assetVariation: document.getElementById("asset-variation"),
-    assetCurrency: document.getElementById("asset-currency"),
-    assetOpen: document.getElementById("asset-open"),
-    assetHigh: document.getElementById("asset-high"),
-    assetLow: document.getElementById("asset-low"),
-    assetPreviousClose: document.getElementById("asset-previous-close"),
-    assetVolume: document.getElementById("asset-volume"),
-    assetStatus: document.getElementById("asset-status"),
-    assetSource: document.getElementById("asset-source"),
-    chartMax: document.getElementById("chart-max"),
-    chartMin: document.getElementById("chart-min"),
-    chartPeriodVariation: document.getElementById("chart-period-variation"),
-    chartStartDate: document.getElementById("chart-start-date"),
-    chartMidDate: document.getElementById("chart-mid-date"),
-    chartEndDate: document.getElementById("chart-end-date")
+    form: $("search-form"),
+    input: $("asset-input"),
+    button: $("search-button"),
+    quickChips: $("quick-chips"),
+    loadingState: $("loading-state"),
+    loadingText: $("loading-text"),
+    errorState: $("error-state"),
+    watchlist: $("watchlist"),
+    batchErrors: $("batch-errors"),
+    periodSwitch: $("period-switch"),
+    chart: $("price-chart"),
+    chartSurface: $("chart-surface"),
+    tooltip: $("chart-tooltip"),
+    tooltipDate: $("tooltip-date"),
+    tooltipPrice: $("tooltip-price"),
+    sourceProvider: $("source-provider"),
+    assetName: $("asset-name"),
+    assetCode: $("asset-code"),
+    assetType: $("asset-type"),
+    assetMarket: $("asset-market"),
+    assetPrice: $("asset-price"),
+    assetVariation: $("asset-variation"),
+    assetUpdated: $("asset-updated"),
+    assetOpen: $("asset-open"),
+    assetHigh: $("asset-high"),
+    assetLow: $("asset-low"),
+    assetPreviousClose: $("asset-previous-close"),
+    assetVolume: $("asset-volume"),
+    assetStatus: $("asset-status"),
+    assetSource: $("asset-source"),
+    chartMax: $("chart-max"),
+    chartMin: $("chart-min"),
+    chartPeriodVariation: $("chart-period-variation"),
+    chartStartDate: $("chart-start-date"),
+    chartMidDate: $("chart-mid-date"),
+    chartEndDate: $("chart-end-date"),
+    themeToggle: $("theme-toggle")
 };
 
+const dot = document.createElement("span");
+dot.className = "chart-dot hidden";
+refs.chartSurface.appendChild(dot);
+
 document.addEventListener("DOMContentLoaded", async () => {
+    drawGuilloche();
     hydrateState();
     bindEvents();
     renderQuickChips(state.sugestoes);
     renderWatchlist();
     updatePeriodButtons();
-    renderOverview();
-
-    await loadApiStatus();
-    await loadSuggestions();
+    updateThemeLabel();
     renderChart();
+
+    void loadApiStatus();
+    void loadSuggestions();
+    await loadAssetDetail(readStorage(storageKeys.ultimo) || ATIVO_INICIAL);
 });
 
 function bindEvents() {
     refs.form.addEventListener("submit", handleSearchSubmit);
-    refs.quickChips.addEventListener("click", handleQuickChipClick);
-    refs.watchlist.addEventListener("click", handleWatchlistClick);
+    refs.quickChips.addEventListener("click", handleSymbolClick);
+    refs.watchlist.addEventListener("click", handleSymbolClick);
     refs.periodSwitch.addEventListener("click", handlePeriodClick);
+    refs.themeToggle.addEventListener("click", toggleTheme);
+    document.querySelector("[data-fill]")?.addEventListener("click", (event) => {
+        refs.input.value = event.currentTarget.dataset.fill;
+        refs.form.requestSubmit();
+    });
+
+    refs.chart.addEventListener("pointermove", handleChartPointer);
+    refs.chart.addEventListener("pointerdown", handleChartPointer);
+    refs.chart.addEventListener("pointerleave", () => setHover(null));
+    refs.chart.addEventListener("blur", () => setHover(null));
+    refs.chart.addEventListener("keydown", handleChartKey);
 }
 
+/* ---------- theme ---------- */
+function toggleTheme() {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    writeStorage(storageKeys.tema, next);
+    updateThemeLabel();
+}
+
+function updateThemeLabel() {
+    const dark = document.documentElement.dataset.theme === "dark";
+    refs.themeToggle.setAttribute("aria-label", dark ? "Usar tema claro" : "Usar tema escuro");
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#0e1a16" : "#f4f6f2";
+}
+
+/* A rosette like the security background of a banknote: rotated ellipses
+   with hairline strokes. Drawn once, behind the price. */
+function drawGuilloche() {
+    const group = $("guilloche");
+    const parts = [];
+    for (let i = 0; i < 36; i++) {
+        const angle = (i * 180) / 36;
+        parts.push(`<ellipse rx="92" ry="34" transform="rotate(${angle})" />`);
+        parts.push(`<ellipse rx="58" ry="20" transform="rotate(${angle + 2.5})" />`);
+    }
+    group.innerHTML = parts.join("");
+}
+
+/* ---------- events ---------- */
 async function handleSearchSubmit(event) {
     event.preventDefault();
-
     const symbols = parseSymbols(refs.input.value);
 
     if (symbols.length === 0) {
-        showError("Digite ao menos um codigo de ativo para consultar.");
+        showError("Digite o código de um ativo, como PETR4, AAPL ou BTC.");
         return;
     }
 
@@ -103,57 +155,36 @@ async function handleSearchSubmit(event) {
     await loadMultipleAssets(symbols);
 }
 
-async function handleQuickChipClick(event) {
+async function handleSymbolClick(event) {
     const target = event.target.closest("[data-symbol]");
-
-    if (!target) {
-        return;
-    }
-
+    if (!target) return;
     refs.input.value = target.dataset.symbol;
-    await loadAssetDetail(target.dataset.symbol);
-}
-
-async function handleWatchlistClick(event) {
-    const target = event.target.closest("[data-symbol]");
-
-    if (!target) {
-        return;
-    }
-
     await loadAssetDetail(target.dataset.symbol);
 }
 
 async function handlePeriodClick(event) {
     const target = event.target.closest("[data-period]");
-
-    if (!target) {
-        return;
-    }
+    if (!target) return;
 
     const nextPeriod = Number.parseInt(target.dataset.period, 10);
-
-    if (!Number.isFinite(nextPeriod) || nextPeriod === state.periodo) {
-        return;
-    }
+    if (!Number.isFinite(nextPeriod) || nextPeriod === state.periodo) return;
 
     state.periodo = nextPeriod;
     persistState();
     updatePeriodButtons();
-    renderOverview();
 
     if (state.ativoAtual?.codigo) {
         await loadAssetDetail(state.ativoAtual.codigo);
     }
 }
 
+/* ---------- data ---------- */
 async function loadApiStatus() {
     try {
         const data = await fetchJson("/api/inicio/status");
-        state.statusApi = data;
-        refs.sourceProvider.textContent = data.provedor ?? "Alpha Vantage + brapi";
+        if (data?.provedor) refs.sourceProvider.textContent = data.provedor.replace(" + ", " e ");
     } catch {
-        refs.sourceProvider.textContent = "Alpha Vantage + brapi";
+        /* the footer keeps its default text */
     }
 }
 
@@ -164,17 +195,15 @@ async function loadSuggestions() {
     } catch {
         state.sugestoes = fallbackSuggestions;
     }
-
     renderQuickChips(state.sugestoes);
 }
 
 async function loadMultipleAssets(symbols) {
     clearError();
-    setLoading(true, "Montando sua watchlist...");
+    setLoading(true, `Consultando ${symbols.length} ativos…`);
 
     try {
         const data = await fetchJson(`/api/ativos/multiplas?ativos=${encodeURIComponent(symbols.join(","))}`);
-
         state.errosLote = Array.isArray(data.erros) ? data.erros : [];
 
         if (Array.isArray(data.ativos) && data.ativos.length > 0) {
@@ -187,7 +216,7 @@ async function loadMultipleAssets(symbols) {
         }
 
         renderBatchErrors();
-        showError(state.errosLote[0]?.mensagem ?? "Nenhum ativo foi encontrado para a consulta em lote.");
+        showError(state.errosLote[0]?.mensagem ?? "Nenhum dos ativos foi encontrado.");
     } catch (error) {
         showError(error.message);
     } finally {
@@ -197,14 +226,13 @@ async function loadMultipleAssets(symbols) {
 
 async function loadAssetDetail(symbol) {
     const cleanSymbol = sanitizeSymbol(symbol);
-
     if (!cleanSymbol) {
-        showError("Digite um codigo de ativo valido.");
+        showError("Digite o código de um ativo, como PETR4, AAPL ou BTC.");
         return;
     }
 
     clearError();
-    setLoading(true, `Carregando ${cleanSymbol}...`);
+    setLoading(true, `Carregando ${cleanSymbol}…`);
 
     try {
         const data = await fetchJson(`/api/ativos/consultar?ativo=${encodeURIComponent(cleanSymbol)}&periodo=${state.periodo}`);
@@ -212,171 +240,214 @@ async function loadAssetDetail(symbol) {
         state.ativoAtual = data.ativo;
         state.historicoAtual = Array.isArray(data.historico) ? data.historico : [];
         state.watchlist = upsertWatchlist(state.watchlist, data.ativo);
+        state.hoverIndex = null;
 
         persistState();
-        refs.input.value = cleanSymbol;
+        writeStorage(storageKeys.ultimo, data.ativo.codigo);
+        refs.input.value = "";
 
         renderDashboard();
     } catch (error) {
         showError(error.message);
+        if (!state.ativoAtual) renderUnavailable(cleanSymbol);
     } finally {
         setLoading(false);
     }
 }
 
+/* ---------- render ---------- */
 function renderDashboard() {
-    renderOverview();
     renderAssetCard();
     renderWatchlist();
     renderBatchErrors();
+    renderQuickChips(state.sugestoes);
     renderChart();
 }
 
-function renderOverview() {
-    refs.overviewCount.textContent = String(state.watchlist.length);
-    refs.overviewPeriod.textContent = `${state.periodo} dias`;
-
-    if (!state.ativoAtual) {
-        refs.overviewSymbol.textContent = "--";
-        refs.overviewName.textContent = "Aguardando consulta";
-        refs.overviewUpdated.textContent = "--";
-        return;
-    }
-
-    refs.overviewSymbol.textContent = state.ativoAtual.codigo;
-    refs.overviewName.textContent = state.ativoAtual.nomeAtivo;
-    refs.overviewUpdated.textContent = formatDateTime(state.ativoAtual.ultimaAtualizacaoUtc);
+function renderUnavailable(symbol) {
+    refs.assetCode.textContent = symbol;
+    refs.assetName.textContent = "Cotação indisponível";
+    refs.assetType.textContent = "Escolha outro ativo nos atalhos acima.";
 }
 
 function renderAssetCard() {
-    if (!state.ativoAtual) {
-        return;
-    }
-
     const asset = state.ativoAtual;
+    if (!asset) return;
 
     refs.assetName.textContent = asset.nomeAtivo;
     refs.assetCode.textContent = asset.codigo;
-    refs.assetType.textContent = asset.tipoAtivo;
-    refs.assetMarket.textContent = asset.mercado;
+    refs.assetMarket.textContent = asset.mercado || "";
+    refs.assetType.textContent = describeType(asset.tipoAtivo, asset.moeda);
     refs.assetPrice.textContent = formatCurrency(asset.precoAtual, asset.moeda);
     refs.assetVariation.textContent = formatVariation(asset.variacaoPercentual, asset.variacaoAbsoluta, asset.moeda);
-    refs.assetVariation.className = `variation-badge ${getVariationClass(asset.variacaoPercentual)}`;
-    refs.assetCurrency.textContent = asset.moeda;
+    refs.assetVariation.className = `change ${getVariationClass(asset.variacaoPercentual)}`;
+    refs.assetUpdated.textContent = asset.ultimaAtualizacaoUtc ? `Atualizado em ${formatDateTime(asset.ultimaAtualizacaoUtc)}` : "";
     refs.assetOpen.textContent = formatCurrency(asset.abertura, asset.moeda);
     refs.assetHigh.textContent = formatCurrency(asset.maximaDia, asset.moeda);
     refs.assetLow.textContent = formatCurrency(asset.minimaDia, asset.moeda);
     refs.assetPreviousClose.textContent = formatCurrency(asset.fechamentoAnterior, asset.moeda);
-    refs.assetVolume.textContent = formatCompactNumber(asset.volume);
-    refs.assetStatus.textContent = asset.statusMercado;
-    refs.assetSource.textContent = asset.origemConsulta;
+    refs.assetVolume.textContent = asset.volume ? formatCompactNumber(asset.volume) : "—";
+    refs.assetSource.textContent = asset.origemConsulta || "—";
+    refs.assetStatus.textContent = "";
 
-    document.title = `${asset.codigo} | Carteira Financeira Dashboard`;
+    document.title = `${asset.codigo} ${formatCurrency(asset.precoAtual, asset.moeda)} · CapitalSync`;
+}
+
+function describeType(tipo, moeda) {
+    const nomes = { Acao: "Ação", Criptomoeda: "Criptomoeda" };
+    const base = nomes[tipo] || tipo || "";
+    return moeda ? `${base}, cotada em ${moeda}` : base;
+}
+
+function chartPoints() {
+    const points = state.historicoAtual;
+    const prices = points.map((point) => Number(point.fechamento));
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    const range = max - min || 1;
+    const plotHeight = CHART.height - CHART.top - CHART.bottom;
+    return points.map((point, index) => ({
+        x: (CHART.width / Math.max(points.length - 1, 1)) * index,
+        y: CHART.top + plotHeight - ((Number(point.fechamento) - min) / range) * plotHeight,
+        value: Number(point.fechamento),
+        date: point.data
+    }));
 }
 
 function renderChart() {
     const points = state.historicoAtual;
     const asset = state.ativoAtual;
+    setHover(null);
 
     if (!asset || points.length === 0) {
-        refs.chart.innerHTML = buildEmptyChartMarkup();
-        refs.chartMax.textContent = "--";
-        refs.chartMin.textContent = "--";
-        refs.chartPeriodVariation.textContent = "--";
-        refs.chartStartDate.textContent = "--";
-        refs.chartMidDate.textContent = "--";
-        refs.chartEndDate.textContent = "--";
+        refs.chart.innerHTML = `<text class="chart-empty" x="${CHART.width / 2}" y="${CHART.height / 2}" text-anchor="middle">${asset ? "Sem histórico para este período." : ""}</text>`;
+        for (const key of ["chartMax", "chartMin", "chartPeriodVariation"]) refs[key].textContent = "—";
+        for (const key of ["chartStartDate", "chartMidDate", "chartEndDate"]) refs[key].textContent = "";
         return;
     }
 
-    const prices = points.map((point) => Number(point.fechamento));
-    const max = Math.max(...prices);
-    const min = Math.min(...prices);
+    const coords = chartPoints();
+    const prices = coords.map((point) => point.value);
     const first = prices[0];
     const last = prices[prices.length - 1];
     const change = first !== 0 ? ((last - first) / first) * 100 : 0;
+    const trend = getVariationClass(change);
 
-    refs.chartMax.textContent = formatCurrency(max, asset.moeda);
-    refs.chartMin.textContent = formatCurrency(min, asset.moeda);
+    refs.chartMax.textContent = formatCurrency(Math.max(...prices), asset.moeda);
+    refs.chartMin.textContent = formatCurrency(Math.min(...prices), asset.moeda);
     refs.chartPeriodVariation.textContent = formatPercent(change);
-    refs.chartPeriodVariation.className = getVariationClass(change) === "positive"
-        ? "positive-text"
-        : getVariationClass(change) === "negative"
-            ? "negative-text"
-            : "";
+    refs.chartPeriodVariation.className = trend === "positive" ? "positive-text" : trend === "negative" ? "negative-text" : "";
 
     refs.chartStartDate.textContent = formatShortDate(points[0].data);
     refs.chartMidDate.textContent = formatShortDate(points[Math.floor(points.length / 2)].data);
     refs.chartEndDate.textContent = formatShortDate(points[points.length - 1].data);
 
-    refs.chart.innerHTML = buildChartSvg(points, asset.moeda);
+    const line = coords.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ");
+    const area = `${line} L${CHART.width} ${CHART.height} L0 ${CHART.height} Z`;
+    const grid = [0.25, 0.5, 0.75]
+        .map((f) => `<line class="chart-grid" x1="0" x2="${CHART.width}" y1="${(CHART.height * f).toFixed(1)}" y2="${(CHART.height * f).toFixed(1)}" />`)
+        .join("");
+    const lineClass = trend === "positive" ? "is-up" : trend === "negative" ? "is-down" : "";
+
+    refs.chart.innerHTML = `${grid}
+        <path class="chart-area ${lineClass}" d="${area}" />
+        <path class="chart-line ${lineClass}" d="${line}" />
+        <line id="chart-cross" class="chart-cross hidden" x1="0" x2="0" y1="0" y2="${CHART.height}" />`;
+    refs.chart.setAttribute(
+        "aria-label",
+        `Gráfico de ${asset.codigo} em ${state.periodo} dias: de ${formatCurrency(first, asset.moeda)} a ${formatCurrency(last, asset.moeda)}, ${formatPercent(change)}. Use as setas para percorrer os dias.`
+    );
+    dot.style.borderColor = trend === "positive" ? "var(--up)" : trend === "negative" ? "var(--down)" : "var(--accent)";
+}
+
+function handleChartPointer(event) {
+    if (state.historicoAtual.length === 0) return;
+    const box = refs.chart.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    setHover(Math.round(ratio * (state.historicoAtual.length - 1)));
+}
+
+function handleChartKey(event) {
+    const total = state.historicoAtual.length;
+    if (total === 0) return;
+    const current = state.hoverIndex ?? total - 1;
+    const moves = { ArrowLeft: -1, ArrowRight: 1, Home: -total, End: total };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    setHover(Math.min(total - 1, Math.max(0, current + moves[event.key])));
+}
+
+function setHover(index) {
+    state.hoverIndex = index;
+    const cross = document.getElementById("chart-cross");
+    if (index === null || !state.ativoAtual) {
+        refs.tooltip.classList.add("hidden");
+        dot.classList.add("hidden");
+        cross?.classList.add("hidden");
+        return;
+    }
+
+    const point = chartPoints()[index];
+    const xPct = (point.x / CHART.width) * 100;
+    const yPct = (point.y / CHART.height) * 100;
+
+    cross?.setAttribute("x1", point.x);
+    cross?.setAttribute("x2", point.x);
+    cross?.classList.remove("hidden");
+
+    dot.style.left = `${xPct}%`;
+    dot.style.top = `${yPct}%`;
+    dot.classList.remove("hidden");
+
+    refs.tooltipDate.textContent = formatLongDate(point.date);
+    refs.tooltipPrice.textContent = formatCurrency(point.value, state.ativoAtual.moeda);
+    refs.tooltip.style.left = `${Math.min(88, Math.max(12, xPct))}%`;
+    refs.tooltip.style.top = yPct > 40 ? "4px" : "auto";
+    refs.tooltip.style.bottom = yPct > 40 ? "auto" : "4px";
+    refs.tooltip.classList.remove("hidden");
 }
 
 function renderQuickChips(suggestions) {
     const entries = suggestions.length > 0 ? suggestions : fallbackSuggestions;
-
+    const current = state.ativoAtual?.codigo;
     refs.quickChips.innerHTML = entries
         .map((item) => `
-            <button type="button" class="quick-chip" data-symbol="${item.codigo}">
-                ${item.codigo} <span class="chip-meta">${item.nome}</span>
-            </button>
-        `)
+            <button type="button" class="chip ${item.codigo === current ? "is-active" : ""}" data-symbol="${escapeHtml(item.codigo)}">
+                ${escapeHtml(item.codigo)} <span>${escapeHtml(item.nome)}</span>
+            </button>`)
         .join("");
 }
 
 function renderWatchlist() {
     if (state.watchlist.length === 0) {
-        refs.watchlist.innerHTML = '<div class="empty-state">Suas consultas recentes vao aparecer aqui.</div>';
+        refs.watchlist.innerHTML = '<p class="empty">Os ativos que você consultar aparecem aqui.</p>';
         return;
     }
 
     refs.watchlist.innerHTML = state.watchlist
         .map((item) => {
             const isActive = item.codigo === state.ativoAtual?.codigo;
-
             return `
-                <button type="button" class="watch-item ${isActive ? "is-active" : ""}" data-symbol="${item.codigo}">
-                    <div class="watch-item-header">
-                        <div>
-                            <strong>${item.codigo}</strong>
-                            <span>${item.nomeAtivo}</span>
-                        </div>
-                        <span class="variation-badge ${getVariationClass(item.variacaoPercentual)}">
-                            ${formatPercent(item.variacaoPercentual)}
-                        </span>
-                    </div>
-                    <div class="watch-item-price">${formatCurrency(item.precoAtual, item.moeda)}</div>
-                    <div class="watch-item-footer">
-                        <span>${item.tipoAtivo}</span>
-                        <span>${item.mercado}</span>
-                    </div>
-                </button>
-            `;
+                <button type="button" class="watch-item ${isActive ? "is-active" : ""}" data-symbol="${escapeHtml(item.codigo)}" ${isActive ? 'aria-current="true"' : ""}>
+                    <strong>${escapeHtml(item.codigo)}</strong>
+                    <span class="watch-item__price">${escapeHtml(formatCurrency(item.precoAtual, item.moeda))}</span>
+                    <span class="watch-item__name">${escapeHtml(item.nomeAtivo)}</span>
+                    <span class="change ${getVariationClass(item.variacaoPercentual)}">${escapeHtml(formatPercent(item.variacaoPercentual))}</span>
+                </button>`;
         })
         .join("");
 }
 
 function renderBatchErrors() {
-    if (state.errosLote.length === 0) {
-        refs.batchErrors.innerHTML = "";
-        return;
-    }
-
     refs.batchErrors.innerHTML = state.errosLote
-        .map((item) => `
-            <div class="batch-error">
-                <strong>${item.codigo}</strong>
-                <div>${item.mensagem}</div>
-            </div>
-        `)
+        .map((item) => `<div class="batch-error"><strong>${escapeHtml(item.codigo)}</strong>: ${escapeHtml(item.mensagem)}</div>`)
         .join("");
 }
 
-function setLoading(isLoading, message = "Carregando dados de mercado...") {
+function setLoading(isLoading, message = "Carregando…") {
     refs.loadingText.textContent = message;
     refs.loadingState.classList.toggle("hidden", !isLoading);
     refs.button.disabled = isLoading;
-    refs.button.textContent = isLoading ? "Consultando..." : "Buscar agora";
 }
 
 function showError(message) {
@@ -391,23 +462,41 @@ function clearError() {
 
 function updatePeriodButtons() {
     refs.periodSwitch.querySelectorAll("[data-period]").forEach((button) => {
-        const period = Number.parseInt(button.dataset.period, 10);
-        button.classList.toggle("is-active", period === state.periodo);
+        const active = Number.parseInt(button.dataset.period, 10) === state.periodo;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
     });
 }
 
+/* ---------- state ---------- */
 function hydrateState() {
-    const savedWatchlist = safeJsonParse(localStorage.getItem(storageKeys.watchlist));
-    const savedPeriod = Number.parseInt(localStorage.getItem(storageKeys.periodo) ?? "30", 10);
+    const savedWatchlist = safeJsonParse(readStorage(storageKeys.watchlist));
+    const savedPeriod = Number.parseInt(readStorage(storageKeys.periodo) ?? "30", 10);
 
-    state.watchlist = Array.isArray(savedWatchlist) ? savedWatchlist.slice(0, 8) : [];
-    state.periodo = Number.isFinite(savedPeriod) ? savedPeriod : 30;
+    state.watchlist = Array.isArray(savedWatchlist) ? savedWatchlist.filter((item) => item && item.codigo).slice(0, 8) : [];
+    state.periodo = [7, 30, 90, 180].includes(savedPeriod) ? savedPeriod : 30;
     state.sugestoes = fallbackSuggestions;
 }
 
 function persistState() {
-    localStorage.setItem(storageKeys.watchlist, JSON.stringify(state.watchlist.slice(0, 8)));
-    localStorage.setItem(storageKeys.periodo, String(state.periodo));
+    writeStorage(storageKeys.watchlist, JSON.stringify(state.watchlist.slice(0, 8)));
+    writeStorage(storageKeys.periodo, String(state.periodo));
+}
+
+function readStorage(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+function writeStorage(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        /* private mode: nothing is remembered between visits */
+    }
 }
 
 function upsertWatchlist(current, nextAsset) {
@@ -417,11 +506,7 @@ function upsertWatchlist(current, nextAsset) {
 
 function mergeWatchlist(current, incoming) {
     let merged = [...current];
-
-    for (const asset of incoming) {
-        merged = upsertWatchlist(merged, asset);
-    }
-
+    for (const asset of incoming) merged = upsertWatchlist(merged, asset);
     return merged.slice(0, 8);
 }
 
@@ -438,158 +523,59 @@ function sanitizeSymbol(value) {
 }
 
 async function fetchJson(url) {
-    const response = await fetch(url, {
-        headers: {
-            Accept: "application/json"
-        }
-    });
-
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
     const contentType = response.headers.get("content-type") ?? "";
-    const payload = contentType.includes("application/json")
-        ? await response.json()
-        : null;
+    const payload = contentType.includes("application/json") ? await response.json() : null;
 
     if (!response.ok) {
-        throw new Error(payload?.mensagem ?? "Nao foi possivel concluir a consulta.");
+        throw new Error(payload?.mensagem ?? "Não foi possível consultar agora. Tente de novo em instantes.");
     }
-
     return payload;
 }
 
-function buildChartSvg(points, currency) {
-    const width = 860;
-    const height = 360;
-    const padding = { top: 24, right: 20, bottom: 44, left: 20 };
-    const plotWidth = width - padding.left - padding.right;
-    const plotHeight = height - padding.top - padding.bottom;
-    const prices = points.map((point) => Number(point.fechamento));
-    const min = Math.min(...prices);
-    const max = Math.max(...prices);
-    const safeRange = max - min || 1;
-
-    const coordinates = points.map((point, index) => {
-        const x = padding.left + (plotWidth / Math.max(points.length - 1, 1)) * index;
-        const y = padding.top + plotHeight - ((Number(point.fechamento) - min) / safeRange) * plotHeight;
-
-        return { x, y, value: Number(point.fechamento), date: point.data };
-    });
-
-    const linePath = coordinates
-        .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
-        .join(" ");
-
-    const areaPath = `${linePath} L ${coordinates[coordinates.length - 1].x.toFixed(2)} ${(height - padding.bottom).toFixed(2)} L ${coordinates[0].x.toFixed(2)} ${(height - padding.bottom).toFixed(2)} Z`;
-
-    const gridLines = Array.from({ length: 5 }, (_, index) => {
-        const y = padding.top + (plotHeight / 4) * index;
-        return `<line class="chart-grid-line" x1="${padding.left}" y1="${y}" x2="${width - padding.right}" y2="${y}" />`;
-    }).join("");
-
-    const markerStep = Math.max(1, Math.floor(coordinates.length / 5));
-    const dots = coordinates
-        .filter((_, index) => index % markerStep === 0)
-        .map((point) => `<circle class="chart-dot" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="5" />`)
-        .join("");
-
-    const currentPoint = coordinates[coordinates.length - 1];
-    const tagX = Math.max(padding.left + 60, currentPoint.x - 70);
-    const tagY = Math.max(padding.top + 20, currentPoint.y - 34);
-    const currentLabel = escapeHtml(formatCurrency(currentPoint.value, currency));
-
-    return `
-        <defs>
-            <linearGradient id="chartGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="rgba(13, 148, 136, 0.28)" />
-                <stop offset="100%" stop-color="rgba(13, 148, 136, 0.02)" />
-            </linearGradient>
-        </defs>
-        ${gridLines}
-        <path class="chart-area" d="${areaPath}" />
-        <path class="chart-line" d="${linePath}" />
-        ${dots}
-        <circle class="chart-current-dot" cx="${currentPoint.x.toFixed(2)}" cy="${currentPoint.y.toFixed(2)}" r="7" />
-        <rect class="chart-tag" x="${tagX.toFixed(2)}" y="${tagY.toFixed(2)}" width="124" height="34" />
-        <text class="chart-tag-text" x="${(tagX + 18).toFixed(2)}" y="${(tagY + 22).toFixed(2)}">${currentLabel}</text>
-    `;
-}
-
-function buildEmptyChartMarkup() {
-    return `
-        <rect x="20" y="24" width="820" height="292" rx="24" ry="24" fill="rgba(255,255,255,0.65)" stroke="rgba(19,48,71,0.08)" />
-        <text x="430" y="170" text-anchor="middle" fill="#5d7488" font-size="18" font-family="Manrope, sans-serif">
-            Fa&ccedil;a uma busca para visualizar o hist&oacute;rico de pre&ccedil;os.
-        </text>
-    `;
-}
-
+/* ---------- formatting ---------- */
 function formatCurrency(value, currency) {
-    const numericValue = Number(value ?? 0);
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
     const safeCurrency = currency || "USD";
-
     try {
-        return new Intl.NumberFormat("pt-BR", {
-            style: "currency",
-            currency: safeCurrency,
-            maximumFractionDigits: 2
-        }).format(numericValue);
+        return new Intl.NumberFormat("pt-BR", { style: "currency", currency: safeCurrency, maximumFractionDigits: 2 }).format(Number(value));
     } catch {
-        return `${safeCurrency} ${numericValue.toFixed(2)}`;
+        return `${safeCurrency} ${Number(value).toFixed(2)}`;
     }
 }
 
 function formatPercent(value) {
     const numericValue = Number(value ?? 0);
     const signal = numericValue > 0 ? "+" : "";
-    return `${signal}${numericValue.toFixed(2)}%`;
+    return `${signal}${numericValue.toFixed(2).replace(".", ",")}%`;
 }
 
 function formatVariation(percentual, absoluto, currency) {
-    const percentText = formatPercent(percentual);
-    const absoluteText = formatCurrency(absoluto, currency);
-
-    return `${percentText} • ${absoluteText}`;
+    const arrow = Number(percentual) > 0 ? "▲" : Number(percentual) < 0 ? "▼" : "";
+    const signal = Number(absoluto) > 0 ? "+" : "";
+    return `${arrow} ${formatPercent(percentual)} (${signal}${formatCurrency(absoluto, currency)}) no dia`.trim();
 }
 
 function formatCompactNumber(value) {
-    return new Intl.NumberFormat("pt-BR", {
-        notation: "compact",
-        maximumFractionDigits: 1
-    }).format(Number(value ?? 0));
+    return new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }).format(Number(value ?? 0));
 }
 
 function formatDateTime(value) {
-    if (!value) {
-        return "--";
-    }
-
-    return new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "short",
-        timeStyle: "short"
-    }).format(new Date(value));
+    return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 }
 
 function formatShortDate(value) {
-    if (!value) {
-        return "--";
-    }
+    return value ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(value)) : "";
+}
 
-    return new Intl.DateTimeFormat("pt-BR", {
-        day: "2-digit",
-        month: "short"
-    }).format(new Date(value));
+function formatLongDate(value) {
+    return new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "short", year: "numeric" }).format(new Date(value));
 }
 
 function getVariationClass(value) {
     const numericValue = Number(value ?? 0);
-
-    if (numericValue > 0) {
-        return "positive";
-    }
-
-    if (numericValue < 0) {
-        return "negative";
-    }
-
+    if (numericValue > 0) return "positive";
+    if (numericValue < 0) return "negative";
     return "neutral";
 }
 
@@ -602,9 +588,10 @@ function safeJsonParse(value) {
 }
 
 function escapeHtml(value) {
-    return value
+    return String(value ?? "")
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
 }
