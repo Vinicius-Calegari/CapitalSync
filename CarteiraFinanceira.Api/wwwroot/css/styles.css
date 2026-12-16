@@ -196,6 +196,87 @@ dd {
     cursor: wait;
 }
 
+/* suggestions while typing */
+.suggest {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: 30;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--panel);
+    box-shadow: 0 16px 40px rgba(20, 35, 58, 0.16);
+    max-height: min(420px, 60vh);
+    overflow-y: auto;
+}
+
+.suggest li {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    align-items: center;
+    padding: 9px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.suggest li[aria-selected="true"],
+.suggest li:hover {
+    background: var(--paper-2);
+}
+
+.suggest__code {
+    grid-row: span 2;
+    font-weight: 800;
+}
+
+.suggest__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.suggest__cat {
+    grid-column: 2;
+    font-size: 0.8rem;
+    color: var(--ink-2);
+}
+
+.suggest__quote {
+    grid-row: span 2;
+    grid-column: 3;
+    display: grid;
+    justify-items: end;
+    font-weight: 700;
+    font-size: 0.92rem;
+}
+
+.suggest__quote small {
+    font-weight: 600;
+    font-size: 0.78rem;
+}
+
+.suggest mark {
+    background: none;
+    color: var(--accent);
+    font-weight: 800;
+}
+
+.suggest__empty {
+    display: block !important;
+    padding: 12px 10px;
+    color: var(--ink-2);
+    cursor: default !important;
+}
+
+.suggest__empty:hover {
+    background: none !important;
+}
+
 .icon-button {
     width: 44px;
     height: 44px;
