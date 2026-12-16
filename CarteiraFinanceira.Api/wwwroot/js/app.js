@@ -67,7 +67,8 @@ const refs = {
     chartStartDate: $("chart-start-date"),
     chartMidDate: $("chart-mid-date"),
     chartEndDate: $("chart-end-date"),
-    themeToggle: $("theme-toggle")
+    themeToggle: $("theme-toggle"),
+    suggestions: $("suggestions")
 };
 
 const dot = document.createElement("span");
@@ -100,11 +101,153 @@ function bindEvents() {
         refs.form.requestSubmit();
     });
 
+    refs.input.addEventListener("input", handleSuggestInput);
+    refs.input.addEventListener("keydown", handleSuggestKey);
+    refs.input.addEventListener("blur", () => setTimeout(closeSuggestions, 120));
+    refs.input.addEventListener("focus", () => { if (refs.input.value.trim()) handleSuggestInput(); });
+    refs.suggestions.addEventListener("mousedown", (event) => event.preventDefault());
+    refs.suggestions.addEventListener("click", (event) => {
+        const option = event.target.closest("[data-index]");
+        if (option) chooseSuggestion(Number(option.dataset.index));
+    });
+
     refs.chart.addEventListener("pointermove", handleChartPointer);
     refs.chart.addEventListener("pointerdown", handleChartPointer);
     refs.chart.addEventListener("pointerleave", () => setHover(null));
     refs.chart.addEventListener("blur", () => setHover(null));
     refs.chart.addEventListener("keydown", handleChartKey);
+}
+
+/* ---------- suggestions while typing ---------- */
+const suggest = { items: [], active: -1, timer: 0, seq: 0, cache: new Map() };
+
+// With "PETR4, VA" the suggestions are for the last code being typed.
+function currentTerm() {
+    const parts = refs.input.value.split(",");
+    return parts[parts.length - 1].trim();
+}
+
+function handleSuggestInput() {
+    clearTimeout(suggest.timer);
+    const term = currentTerm();
+    if (!term) {
+        closeSuggestions();
+        return;
+    }
+    suggest.timer = setTimeout(() => void fetchSuggestions(term), 180);
+}
+
+async function fetchSuggestions(term) {
+    const key = term.toUpperCase();
+    const seq = ++suggest.seq;
+    let items = suggest.cache.get(key);
+    if (!items) {
+        try {
+            items = await fetchJson(`/api/ativos/buscar?termo=${encodeURIComponent(term)}`);
+            suggest.cache.set(key, items);
+        } catch {
+            items = [];
+        }
+    }
+    // Ignore answers that arrive after the user kept typing.
+    if (seq !== suggest.seq || currentTerm().toUpperCase() !== key) return;
+    renderSuggestions(Array.isArray(items) ? items : [], term);
+}
+
+function renderSuggestions(items, term) {
+    suggest.items = items;
+    suggest.active = items.length ? 0 : -1;
+
+    if (items.length === 0) {
+        refs.suggestions.innerHTML = `<li class="suggest__empty" role="option" aria-disabled="true">Nenhum ativo encontrado para “${escapeHtml(term)}”. Você ainda pode buscar pelo código exato.</li>`;
+    } else {
+        refs.suggestions.innerHTML = items
+            .map((item, index) => {
+                const quote = item.preco != null
+                    ? `<span class="suggest__quote">${escapeHtml(formatCurrency(item.preco, item.moeda || "BRL"))}${item.variacao != null ? `<small class="${getVariationClass(item.variacao)}-text">${escapeHtml(formatPercent(item.variacao))}</small>` : ""}</span>`
+                    : "";
+                return `
+                <li id="sugestao-${index}" role="option" data-index="${index}" aria-selected="${index === 0}">
+                    <span class="suggest__code">${highlight(item.codigo, term)}</span>
+                    <span class="suggest__name">${highlight(item.nome, term)}</span>
+                    <span class="suggest__cat">${escapeHtml(item.categoria)}</span>
+                    ${quote}
+                </li>`;
+            })
+            .join("");
+    }
+
+    refs.suggestions.classList.remove("hidden");
+    refs.input.setAttribute("aria-expanded", "true");
+    updateActiveSuggestion();
+}
+
+// Marks the typed part inside the code or name; everything else is escaped.
+function highlight(text, term) {
+    const raw = String(text ?? "");
+    // Folds accents one character at a time, so positions match the original text.
+    const fold = (value) => [...value].map((ch) => ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().charAt(0) || ch).join("");
+    const at = fold(raw).indexOf(fold(term));
+    if (!term || at < 0) return escapeHtml(raw);
+    return `${escapeHtml(raw.slice(0, at))}<mark>${escapeHtml(raw.slice(at, at + term.length))}</mark>${escapeHtml(raw.slice(at + term.length))}`;
+}
+
+function updateActiveSuggestion() {
+    refs.suggestions.querySelectorAll("[data-index]").forEach((li) => {
+        const on = Number(li.dataset.index) === suggest.active;
+        li.setAttribute("aria-selected", String(on));
+        if (on) li.scrollIntoView({ block: "nearest" });
+    });
+    if (suggest.active >= 0) refs.input.setAttribute("aria-activedescendant", `sugestao-${suggest.active}`);
+    else refs.input.removeAttribute("aria-activedescendant");
+}
+
+function handleSuggestKey(event) {
+    const open = !refs.suggestions.classList.contains("hidden");
+    if (event.key === "Escape") {
+        if (open) {
+            event.preventDefault();
+            closeSuggestions();
+        }
+        return;
+    }
+    if (!open || suggest.items.length === 0) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        suggest.active = (suggest.active + step + suggest.items.length) % suggest.items.length;
+        updateActiveSuggestion();
+    } else if (event.key === "Enter" && suggest.active >= 0) {
+        event.preventDefault();
+        chooseSuggestion(suggest.active);
+    }
+}
+
+function chooseSuggestion(index) {
+    const item = suggest.items[index];
+    if (!item) return;
+    const parts = refs.input.value.split(",").map((part) => part.trim()).filter(Boolean);
+    closeSuggestions();
+    if (parts.length > 1) {
+        // Building a list: complete the last code and let the user keep typing.
+        parts[parts.length - 1] = item.codigo;
+        refs.input.value = `${parts.join(", ")}, `;
+        refs.input.focus();
+        return;
+    }
+    refs.input.value = item.codigo;
+    void loadAssetDetail(item.codigo);
+}
+
+function closeSuggestions() {
+    clearTimeout(suggest.timer);
+    suggest.seq++;
+    suggest.items = [];
+    suggest.active = -1;
+    refs.suggestions.classList.add("hidden");
+    refs.suggestions.innerHTML = "";
+    refs.input.setAttribute("aria-expanded", "false");
+    refs.input.removeAttribute("aria-activedescendant");
 }
 
 /* ---------- theme ---------- */
@@ -137,6 +280,7 @@ function drawGuilloche() {
 /* ---------- events ---------- */
 async function handleSearchSubmit(event) {
     event.preventDefault();
+    closeSuggestions();
     const symbols = parseSymbols(refs.input.value);
 
     if (symbols.length === 0) {
@@ -169,13 +313,20 @@ async function handlePeriodClick(event) {
     const nextPeriod = Number.parseInt(target.dataset.period, 10);
     if (!Number.isFinite(nextPeriod) || nextPeriod === state.periodo) return;
 
+    const previous = state.periodo;
     state.periodo = nextPeriod;
-    persistState();
     updatePeriodButtons();
 
     if (state.ativoAtual?.codigo) {
-        await loadAssetDetail(state.ativoAtual.codigo);
+        const ok = await loadAssetDetail(state.ativoAtual.codigo);
+        if (!ok) {
+            // Keep the buttons in step with the chart that is still on screen.
+            state.periodo = previous;
+            updatePeriodButtons();
+            return;
+        }
     }
+    persistState();
 }
 
 /* ---------- data ---------- */
@@ -228,7 +379,7 @@ async function loadAssetDetail(symbol) {
     const cleanSymbol = sanitizeSymbol(symbol);
     if (!cleanSymbol) {
         showError("Digite o código de um ativo, como PETR4, AAPL ou BTC.");
-        return;
+        return false;
     }
 
     clearError();
@@ -247,9 +398,11 @@ async function loadAssetDetail(symbol) {
         refs.input.value = "";
 
         renderDashboard();
+        return true;
     } catch (error) {
         showError(error.message);
         if (!state.ativoAtual) renderUnavailable(cleanSymbol);
+        return false;
     } finally {
         setLoading(false);
     }

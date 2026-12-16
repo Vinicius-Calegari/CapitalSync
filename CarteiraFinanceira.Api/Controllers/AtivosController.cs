@@ -47,14 +47,14 @@ public class AtivosController(IConsultaAtivoService consultaAtivoService) : Cont
                 Mensagem = ex.Message
             });
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new ApiErrorResponse
             {
                 Mensagem = "N\u00e3o foi poss\u00edvel obter dados da API externa."
             });
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             return BadRequest(new ApiErrorResponse
             {
@@ -84,13 +84,24 @@ public class AtivosController(IConsultaAtivoService consultaAtivoService) : Cont
             var result = await _consultaAtivoService.ConsultarMultiplosAtivosAsync(assetList);
             return Ok(result);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             return BadRequest(new ApiErrorResponse
             {
                 Mensagem = "N\u00e3o foi poss\u00edvel concluir a consulta em lote."
             });
         }
+    }
+
+    /// <summary>Suggestions while the user types: ticker or company name.</summary>
+    [HttpGet("buscar")]
+    [ProducesResponseType(typeof(IReadOnlyList<SugestaoAtivoResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Buscar([FromQuery] string? termo, [FromServices] BuscaAtivosService busca, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(termo) || termo.Trim().Length > 40)
+            return BadRequest(new ApiErrorResponse { Mensagem = "Digite de 1 a 40 caracteres para buscar." });
+        return Ok(await busca.BuscarAsync(termo, ct));
     }
 
     [HttpGet("sugestoes")]

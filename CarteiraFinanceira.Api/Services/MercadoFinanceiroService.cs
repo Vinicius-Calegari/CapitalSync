@@ -6,11 +6,16 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace CarteiraFinanceira.Api.Services;
 
-public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration configuration, IMemoryCache memoryCache) : IConsultaAtivoService
+public partial class MercadoFinanceiroService(HttpClient httpClient, IConfiguration configuration, IMemoryCache memoryCache) : IConsultaAtivoService
 {
     private readonly HttpClient _httpClient = httpClient;
     private readonly IMemoryCache _memoryCache = memoryCache;
     private readonly string _alphaVantageApiKey = configuration["AlphaVantage:ApiKey"] ?? throw new InvalidOperationException("Configure AlphaVantage:ApiKey via variável de ambiente ou User Secrets.");
+    // Optional: without it brapi only serves PETR4, VALE3, ITUB4 and MGLU3.
+    private readonly string? _brapiToken = string.IsNullOrWhiteSpace(configuration["Brapi:Token"]) ? null : configuration["Brapi:Token"];
+    // Optional: US stocks use Twelve Data first when this key exists.
+    private readonly string? _twelveDataApiKey = string.IsNullOrWhiteSpace(configuration["TwelveData:ApiKey"]) ? null : configuration["TwelveData:ApiKey"];
+    private readonly string? _coinGeckoApiKey = string.IsNullOrWhiteSpace(configuration["CoinGecko:ApiKey"]) ? null : configuration["CoinGecko:ApiKey"];
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static readonly SemaphoreSlim AlphaRateLimitLock = new(1, 1);
     private static DateTimeOffset _lastAlphaRequestAt = DateTimeOffset.MinValue;
@@ -39,7 +44,7 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
     public async Task<ConsultaAtivoDetalhadaResponse> ConsultarAtivoDetalhadoAsync(string ativo, int periodoDias = 30)
     {
         var codigo = NormalizarAtivo(ativo);
-        var periodoSeguro = Math.Clamp(periodoDias, 7, 100);
+        var periodoSeguro = Math.Clamp(periodoDias, 7, 180);
         var cacheKey = $"detalhe:{codigo}:{periodoSeguro}";
         if (_memoryCache.TryGetValue(cacheKey, out ConsultaAtivoDetalhadaResponse? cache) && cache is not null) return cache;
         var resultado = await ResolverConsultaAsync(codigo, periodoSeguro);
@@ -70,15 +75,27 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
 
         if (PareceCriptomoeda(ativo))
         {
-            try { return await ConsultarCriptomoedaAsync(ativo, periodoDias); }
+            try { return await ConsultarCriptoCoinGeckoAsync(ativo, periodoDias); }
             catch (ProvedorIndisponivelException ex) { recusa = ex; }
+            catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
+
+            try { return await ConsultarCriptomoedaAsync(ativo, periodoDias); }
+            catch (ProvedorIndisponivelException ex) { recusa ??= ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
         }
 
         if (PareceTickerB3(ativo))
         {
             try { return await ConsultarAcaoBrasileiraAsync(ativo, periodoDias); }
+            catch (ProvedorIndisponivelException ex) { recusa = ex; } // a B3 ticker: the brapi reason is the one that matters
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
+        }
+
+        if (_twelveDataApiKey is not null && !PareceCriptomoeda(ativo))
+        {
+            try { return await ConsultarAcaoTwelveDataAsync(ativo, periodoDias); }
+            catch (ProvedorIndisponivelException ex) { recusa ??= ex; }
+            catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
         }
 
         try { return await ConsultarAcaoInternacionalAsync(ativo, periodoDias); }
@@ -98,7 +115,9 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
     private async Task<ConsultaAtivoDetalhadaResponse> ConsultarAcaoBrasileiraAsync(string ativo, int periodoDias)
     {
         var codigo = LimparCodigo(ativo);
-        var resposta = await GetFromApiAsync<BrapiQuoteResponse>($"https://brapi.dev/api/quote/{Uri.EscapeDataString(codigo)}?range={MapearPeriodoBrapi(periodoDias)}&interval=1d");
+        var url = $"https://brapi.dev/api/quote/{Uri.EscapeDataString(codigo)}?range={MapearPeriodoBrapi(periodoDias)}&interval=1d";
+        if (_brapiToken is not null) url += $"&token={Uri.EscapeDataString(_brapiToken)}";
+        var resposta = await GetBrapiAsync(url);
         if (resposta.Error || resposta.Results.Count == 0) throw new KeyNotFoundException($"O ativo brasileiro '{codigo}' nao foi encontrado.");
         var a = resposta.Results[0];
         var h = a.HistoricalDataPrice.Select(x => new PontoHistoricoResponse { Data = ParseUnixSeconds(x.Date), Abertura = x.Open, Fechamento = x.Close, Maxima = x.High, Minima = x.Low, Volume = x.Volume }).Where(x => x.Fechamento > 0).OrderBy(x => x.Data).ToList();
@@ -140,6 +159,21 @@ public class MercadoFinanceiroService(HttpClient httpClient, IConfiguration conf
         var historico = r.TimeSeries.OrderByDescending(x => x.Key, StringComparer.Ordinal).Take(periodoDias).Select(x => new PontoHistoricoResponse { Data = ParseDateOrUtcNow(x.Key), Abertura = ParseDecimal(x.Value.Open), Fechamento = ParseDecimal(x.Value.Close), Maxima = ParseDecimal(x.Value.High), Minima = ParseDecimal(x.Value.Low), Volume = ParseLong(x.Value.Volume) }).Where(x => x.Fechamento > 0).OrderBy(x => x.Data).ToList();
         if (historico.Count == 0) throw new KeyNotFoundException($"O ativo '{LimparCodigo(simbolo)}' nao possui dados disponiveis.");
         return historico;
+    }
+
+    private async Task<BrapiQuoteResponse> GetBrapiAsync(string url)
+    {
+        using var response = await _httpClient.GetAsync(url);
+        var json = await response.Content.ReadAsStringAsync();
+        if (json.Contains("MISSING_TOKEN", StringComparison.Ordinal) || json.Contains("INVALID_TOKEN", StringComparison.Ordinal)
+            || response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            throw new ProvedorIndisponivelException(_brapiToken is null
+                ? "Esta ação da B3 precisa da chave da brapi, que ainda não está configurada. Sem ela, só PETR4, VALE3, ITUB4 e MGLU3 funcionam."
+                : "A chave da brapi foi recusada. Confira se ela está correta e dentro do limite do plano.");
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new KeyNotFoundException("Ativo nao encontrado na brapi.");
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Falha ao consultar a API externa. Status HTTP: {(int)response.StatusCode}.");
+        return JsonSerializer.Deserialize<BrapiQuoteResponse>(json, JsonOptions) ?? throw new InvalidOperationException("Nao foi possivel interpretar a resposta da API.");
     }
 
     private async Task<T> GetFromApiAsync<T>(string url, bool applyAlphaRateLimit = false)

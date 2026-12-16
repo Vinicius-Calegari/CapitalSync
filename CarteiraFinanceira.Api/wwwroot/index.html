@@ -18,7 +18,7 @@
             d.dataset.theme = t;
         })(document.documentElement);
     </script>
-    <link rel="stylesheet" href="/css/styles.css?v=3" />
+    <link rel="stylesheet" href="/css/styles.css?v=4" />
 </head>
 <body>
     <header class="topbar">
@@ -40,8 +40,13 @@
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
-                placeholder="Buscar ativo: PETR4, AAPL, BTC" />
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="suggestions"
+                placeholder="Buscar por código ou empresa" />
             <button id="search-button" type="submit">Buscar</button>
+            <ul id="suggestions" class="suggest hidden" role="listbox" aria-label="Sugestões"></ul>
         </form>
 
         <button id="theme-toggle" class="icon-button" type="button" aria-label="Usar tema escuro">
@@ -132,6 +137,6 @@
         </p>
     </footer>
 
-    <script src="/js/app.js?v=3" defer></script>
+    <script src="/js/app.js?v=5" defer></script>
 </body>
 </html>
