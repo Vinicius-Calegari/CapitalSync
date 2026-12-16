@@ -15,6 +15,7 @@ public class AtivosController(IConsultaAtivoService consultaAtivoService) : Cont
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status502BadGateway)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Consultar([FromQuery] string ativo, [FromQuery] int periodo = 30)
     {
         if (string.IsNullOrWhiteSpace(ativo))
@@ -37,6 +38,14 @@ public class AtivosController(IConsultaAtivoService consultaAtivoService) : Cont
         catch (KeyNotFoundException ex)
         {
             return NotFound(new ApiErrorResponse { Mensagem = ex.Message });
+        }
+        catch (ProvedorIndisponivelException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ApiErrorResponse
+            {
+                Mensagem = ex.Message,
+                Detalhes = ex.Detalhe
+            });
         }
         catch (HttpRequestException ex)
         {

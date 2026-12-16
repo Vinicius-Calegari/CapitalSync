@@ -3,300 +3,135 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Carteira Financeira Dashboard</title>
-    <meta
-        name="description"
-        content="Dashboard financeiro full stack em ASP.NET Core com consulta de ações e criptomoedas, múltiplas buscas e gráfico de preços." />
+    <title>CapitalSync · Cotações e histórico de ativos</title>
+    <meta name="description" content="Consulte cotações e o histórico de preços de ações da B3, ações internacionais e criptomoedas em um só lugar." />
+    <meta name="theme-color" content="#F4F6F2" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-        href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap"
-        rel="stylesheet" />
-    <link rel="stylesheet" href="/css/styles.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <script>
+        (function (d) {
+            var t;
+            try { t = localStorage.getItem("capitalsync-tema"); } catch (e) {}
+            if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            d.dataset.theme = t;
+        })(document.documentElement);
+    </script>
+    <link rel="stylesheet" href="/css/styles.css?v=3" />
 </head>
 <body>
-    <div class="page-shell">
-        <div class="ambient ambient-left"></div>
-        <div class="ambient ambient-right"></div>
+    <header class="topbar">
+        <a class="brand" href="/" aria-label="CapitalSync, início">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+                <circle cx="12" cy="16" r="9" />
+                <circle cx="20" cy="16" r="9" />
+            </svg>
+            <span>CapitalSync</span>
+        </a>
 
-        <header class="topbar">
-            <div class="brand">
-                <div class="brand-mark">CF</div>
-                <div>
-                    <p class="eyebrow">Portf&oacute;lio .NET Full Stack</p>
-                    <h1>Carteira Financeira Dashboard</h1>
+        <form id="search-form" class="search" role="search">
+            <label class="sr-only" for="asset-input">Buscar ativo</label>
+            <svg class="search__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+            <input
+                id="asset-input"
+                name="ativo"
+                type="text"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Buscar ativo: PETR4, AAPL, BTC" />
+            <button id="search-button" type="submit">Buscar</button>
+        </form>
+
+        <button id="theme-toggle" class="icon-button" type="button" aria-label="Usar tema escuro">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>
+        </button>
+    </header>
+
+    <nav class="chips" aria-label="Atalhos">
+        <div id="quick-chips" class="chips__row"></div>
+    </nav>
+
+    <div id="error-state" class="alert hidden" role="alert"></div>
+
+    <main class="layout">
+        <section class="asset" aria-labelledby="asset-name">
+            <div class="asset__head">
+                <div class="asset__id">
+                    <p class="asset__code"><span id="asset-code">—</span> <span id="asset-market" class="asset__market"></span></p>
+                    <h1 id="asset-name">Carregando…</h1>
+                    <p id="asset-type" class="asset__type"></p>
+                </div>
+
+                <div class="price">
+                    <svg class="price__guilloche" viewBox="-100 -100 200 200" aria-hidden="true"><g id="guilloche"></g></svg>
+                    <strong id="asset-price" class="price__value">—</strong>
+                    <span id="asset-variation" class="change neutral">—</span>
+                    <span id="asset-updated" class="price__updated"></span>
                 </div>
             </div>
 
-            <div class="topbar-pills">
-                <span class="status-pill">ASP.NET Core Web API</span>
-                <span class="status-pill status-pill-live">Painel responsivo em tempo real</span>
+            <div class="chart">
+                <div class="chart__bar">
+                    <dl class="chart__stats">
+                        <div><dt>Máxima no período</dt><dd id="chart-max">—</dd></div>
+                        <div><dt>Mínima no período</dt><dd id="chart-min">—</dd></div>
+                        <div><dt>Variação no período</dt><dd id="chart-period-variation">—</dd></div>
+                    </dl>
+                    <div class="period" id="period-switch" role="group" aria-label="Período do gráfico">
+                        <button data-period="7" type="button">7 dias</button>
+                        <button data-period="30" type="button">30 dias</button>
+                        <button data-period="90" type="button">90 dias</button>
+                        <button data-period="180" type="button">180 dias</button>
+                    </div>
+                </div>
+
+                <div class="chart__surface" id="chart-surface">
+                    <svg id="price-chart" viewBox="0 0 860 340" preserveAspectRatio="none" role="img" aria-label="Gráfico de preços" tabindex="0"></svg>
+                    <div id="chart-tooltip" class="tooltip hidden" aria-hidden="true">
+                        <span id="tooltip-date"></span>
+                        <strong id="tooltip-price"></strong>
+                    </div>
+                    <div id="loading-state" class="loading hidden" role="status">
+                        <span class="spinner"></span>
+                        <span id="loading-text">Carregando…</span>
+                    </div>
+                </div>
+                <div class="chart__axis" aria-hidden="true">
+                    <span id="chart-start-date"></span>
+                    <span id="chart-mid-date"></span>
+                    <span id="chart-end-date"></span>
+                </div>
             </div>
-        </header>
 
-        <section class="hero-grid">
-            <article class="card hero-card">
-                <p class="section-label">Vis&atilde;o geral</p>
-                <h2>Um painel de mercado com cara de produto real.</h2>
-                <p class="hero-copy">
-                    Consulte a&ccedil;&otilde;es e criptomoedas, acompanhe varia&ccedil;&atilde;o percentual,
-                    compare m&uacute;ltiplos ativos e visualize o hist&oacute;rico de pre&ccedil;os sem sair da mesma tela.
-                </p>
-
-                <div class="hero-highlights">
-                    <div class="hero-highlight">
-                        <span>Back-end</span>
-                        <strong>ASP.NET Core + HttpClient</strong>
-                    </div>
-                    <div class="hero-highlight">
-                        <span>Front-end</span>
-                        <strong>HTML, CSS e JavaScript puro</strong>
-                    </div>
-                    <div class="hero-highlight">
-                        <span>Fonte de dados</span>
-                        <strong id="source-provider">Alpha Vantage + brapi</strong>
-                    </div>
-                </div>
-            </article>
-
-            <aside class="card search-card">
-                <div class="card-header">
-                    <div>
-                        <p class="section-label">Buscar ativos</p>
-                        <h3>Digite um ativo ou uma lista separada por v&iacute;rgula</h3>
-                    </div>
-                </div>
-
-                <form id="search-form" class="search-form">
-                    <label class="search-label" for="asset-input">Exemplo: <strong>AAPL</strong>, <strong>PETR4</strong>, <strong>BTC</strong></label>
-
-                    <div class="search-row">
-                        <input
-                            id="asset-input"
-                            name="ativo"
-                            type="text"
-                            inputmode="text"
-                            autocomplete="off"
-                            spellcheck="false"
-                            placeholder="Digite o c&oacute;digo do ativo" />
-                        <button id="search-button" type="submit">Buscar agora</button>
-                    </div>
-                </form>
-
-                <div class="helper-grid">
-                    <div class="helper-card">
-                        <span>Consulta &uacute;nica</span>
-                        <strong>Resumo + gr&aacute;fico</strong>
-                    </div>
-                    <div class="helper-card">
-                        <span>Consulta m&uacute;ltipla</span>
-                        <strong>Watchlist imediata</strong>
-                    </div>
-                </div>
-
-                <div>
-                    <p class="chips-title">Atalhos r&aacute;pidos</p>
-                    <div id="quick-chips" class="quick-chips"></div>
-                </div>
-            </aside>
+            <dl class="day">
+                <div><dt>Abertura</dt><dd id="asset-open">—</dd></div>
+                <div><dt>Máxima do dia</dt><dd id="asset-high">—</dd></div>
+                <div><dt>Mínima do dia</dt><dd id="asset-low">—</dd></div>
+                <div><dt>Fechamento anterior</dt><dd id="asset-previous-close">—</dd></div>
+                <div><dt>Volume</dt><dd id="asset-volume">—</dd></div>
+            </dl>
+            <p class="source">Fonte: <span id="asset-source">—</span> <span id="asset-status"></span></p>
         </section>
 
-        <section class="overview-grid">
-            <article class="metric-card">
-                <span class="metric-label">Ativo em foco</span>
-                <strong id="overview-symbol">--</strong>
-                <p id="overview-name">Aguardando consulta</p>
-            </article>
+        <aside class="side" aria-labelledby="recent-title">
+            <h2 id="recent-title">Consultas recentes</h2>
+            <div id="watchlist" class="watchlist"></div>
+            <div id="batch-errors" class="batch-errors"></div>
+            <p class="side__tip">Para comparar vários ativos de uma vez, digite os códigos separados por vírgula, por exemplo <button type="button" class="link-button" data-fill="PETR4, VALE3, ITUB4">PETR4, VALE3, ITUB4</button>.</p>
+        </aside>
+    </main>
 
-            <article class="metric-card">
-                <span class="metric-label">Monitorados agora</span>
-                <strong id="overview-count">0</strong>
-                <p>Ativos em acompanhamento</p>
-            </article>
+    <footer class="footer">
+        <p>Cotações da <span id="source-provider">brapi e Alpha Vantage</span>, com atraso. Não é recomendação de investimento.</p>
+        <p>
+            <a href="https://github.com/Vinicius-Calegari/CapitalSync" target="_blank" rel="noopener">Código no GitHub</a>
+            <a href="/api/inicio/status" target="_blank" rel="noopener">Status da API</a>
+        </p>
+    </footer>
 
-            <article class="metric-card">
-                <span class="metric-label">Per&iacute;odo do gr&aacute;fico</span>
-                <strong id="overview-period">30 dias</strong>
-                <p>Hist&oacute;rico exibido no painel</p>
-            </article>
-
-            <article class="metric-card">
-                <span class="metric-label">&Uacute;ltima atualiza&ccedil;&atilde;o</span>
-                <strong id="overview-updated">--</strong>
-                <p>Hor&aacute;rio da consulta mais recente</p>
-            </article>
-        </section>
-
-        <main class="dashboard-grid">
-            <section class="main-column">
-                <article class="card asset-card">
-                    <div class="asset-header">
-                        <div>
-                            <p class="section-label">Resumo do ativo</p>
-                            <h2 id="asset-name">Aguardando consulta</h2>
-                            <div class="asset-meta">
-                                <span id="asset-code">--</span>
-                                <span>&bull;</span>
-                                <span id="asset-type">--</span>
-                                <span>&bull;</span>
-                                <span id="asset-market">--</span>
-                            </div>
-                        </div>
-
-                        <div class="price-block">
-                            <span class="price-caption">Pre&ccedil;o atual</span>
-                            <strong id="asset-price">--</strong>
-                            <span id="asset-variation" class="variation-badge neutral">--</span>
-                        </div>
-                    </div>
-
-                    <div class="detail-grid">
-                        <div class="detail-item">
-                            <span>Moeda</span>
-                            <strong id="asset-currency">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>Abertura</span>
-                            <strong id="asset-open">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>M&aacute;xima do dia</span>
-                            <strong id="asset-high">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>M&iacute;nima do dia</span>
-                            <strong id="asset-low">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>Fechamento anterior</span>
-                            <strong id="asset-previous-close">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>Volume</span>
-                            <strong id="asset-volume">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>Status do mercado</span>
-                            <strong id="asset-status">--</strong>
-                        </div>
-                        <div class="detail-item">
-                            <span>Fonte</span>
-                            <strong id="asset-source">--</strong>
-                        </div>
-                    </div>
-                </article>
-
-                <article class="card chart-card">
-                    <div class="card-header">
-                        <div>
-                            <p class="section-label">Hist&oacute;rico de pre&ccedil;os</p>
-                            <h3>Evolu&ccedil;&atilde;o do ativo no per&iacute;odo selecionado</h3>
-                        </div>
-
-                        <div class="period-switch" id="period-switch">
-                            <button class="period-button" data-period="7" type="button">7D</button>
-                            <button class="period-button is-active" data-period="30" type="button">30D</button>
-                            <button class="period-button" data-period="90" type="button">90D</button>
-                            <button class="period-button" data-period="180" type="button">180D</button>
-                        </div>
-                    </div>
-
-                    <div class="chart-summary">
-                        <div class="chart-metric">
-                            <span>M&aacute;xima do per&iacute;odo</span>
-                            <strong id="chart-max">--</strong>
-                        </div>
-                        <div class="chart-metric">
-                            <span>M&iacute;nima do per&iacute;odo</span>
-                            <strong id="chart-min">--</strong>
-                        </div>
-                        <div class="chart-metric">
-                            <span>Varia&ccedil;&atilde;o no per&iacute;odo</span>
-                            <strong id="chart-period-variation">--</strong>
-                        </div>
-                    </div>
-
-                    <div id="loading-state" class="loading-state hidden">
-                        <div class="spinner"></div>
-                        <p id="loading-text">Carregando dados de mercado...</p>
-                    </div>
-
-                    <div id="error-state" class="error-state hidden" role="alert"></div>
-
-                    <div class="chart-surface" id="chart-surface">
-                        <svg id="price-chart" viewBox="0 0 860 360" aria-label="Gr&aacute;fico de pre&ccedil;os"></svg>
-                        <div class="chart-axis">
-                            <span id="chart-start-date">--</span>
-                            <span id="chart-mid-date">--</span>
-                            <span id="chart-end-date">--</span>
-                        </div>
-                    </div>
-                </article>
-            </section>
-
-            <aside class="sidebar-column">
-                <article class="card sidebar-card">
-                    <div class="card-header">
-                        <div>
-                            <p class="section-label">Consultas recentes</p>
-                            <h3>Ativos acompanhados na sess&atilde;o</h3>
-                        </div>
-                    </div>
-
-                    <div id="watchlist" class="watchlist"></div>
-                    <div id="batch-errors" class="batch-errors"></div>
-                </article>
-
-                <article class="card sidebar-card">
-                    <div class="card-header">
-                        <div>
-                            <p class="section-label">Fluxo do usu&aacute;rio</p>
-                            <h3>Como explorar o dashboard</h3>
-                        </div>
-                    </div>
-
-                    <div class="guide-list">
-                        <div class="guide-item">
-                            <span>1</span>
-                            <p>Busque um ativo individual para abrir o resumo completo com gr&aacute;fico.</p>
-                        </div>
-                        <div class="guide-item">
-                            <span>2</span>
-                            <p>Pesquise uma lista como <strong>AAPL, BTC, PETR4</strong> para montar uma watchlist.</p>
-                        </div>
-                        <div class="guide-item">
-                            <span>3</span>
-                            <p>Troque o per&iacute;odo do gr&aacute;fico para comparar movimentos recentes.</p>
-                        </div>
-                    </div>
-                </article>
-
-                <article class="card sidebar-card">
-                    <div class="card-header">
-                        <div>
-                            <p class="section-label">Contexto t&eacute;cnico</p>
-                            <h3>API e arquitetura</h3>
-                        </div>
-                    </div>
-
-                    <div class="stack-list">
-                        <span>Controllers + Services + Models</span>
-                        <span>HttpClient e desserializa&ccedil;&atilde;o JSON</span>
-                        <span>Front-end servido pelo ASP.NET Core</span>
-                    </div>
-
-                    <a class="inline-link" href="/api/inicio/status" target="_blank" rel="noreferrer">
-                        Ver status da aplica&ccedil;&atilde;o
-                    </a>
-                </article>
-            </aside>
-        </main>
-
-        <footer class="footer">
-            <p>Projeto full stack para portf&oacute;lio com integra&ccedil;&atilde;o real entre back-end, front-end e dados financeiros.</p>
-        </footer>
-    </div>
-
-    <script src="/js/app.js" defer></script>
+    <script src="/js/app.js?v=3" defer></script>
 </body>
 </html>
