@@ -76,7 +76,7 @@ Em containers/produção use `AlphaVantage__ApiKey`.
 |---|---|---|---|
 | B3 | brapi | — | `Brapi__Token` (sem ela, só PETR4, VALE3, ITUB4 e MGLU3) |
 | Ações dos EUA | Twelve Data (800 consultas/dia grátis) | Alpha Vantage | `TwelveData__ApiKey` |
-| Criptomoedas | CoinGecko (sem chave) | Alpha Vantage | `CoinGecko__ApiKey` (opcional, aumenta o limite por minuto) |
+| Criptomoedas | CoinGecko (sem chave) | Twelve Data, depois Alpha Vantage | `CoinGecko__ApiKey` (opcional, aumenta o limite por minuto) |
 | Reserva | Alpha Vantage (25 consultas/dia) | — | `AlphaVantage__ApiKey` |
 
 Localmente, use `dotnet user-secrets set "Brapi:Token" "..."` e equivalentes. Quando um provedor recusa (chave ausente, inválida ou limite), a API responde 503 com a causa, sem repassar o texto original do provedor.

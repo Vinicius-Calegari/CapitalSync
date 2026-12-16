@@ -79,6 +79,13 @@ public partial class MercadoFinanceiroService(HttpClient httpClient, IConfigurat
             catch (ProvedorIndisponivelException ex) { recusa = ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
 
+            if (_twelveDataApiKey is not null)
+            {
+                try { return await ConsultarAcaoTwelveDataAsync(ativo, periodoDias, cripto: true); }
+                catch (ProvedorIndisponivelException ex) { recusa = ex; }
+                catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
+            }
+
             try { return await ConsultarCriptomoedaAsync(ativo, periodoDias); }
             catch (ProvedorIndisponivelException ex) { recusa ??= ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
