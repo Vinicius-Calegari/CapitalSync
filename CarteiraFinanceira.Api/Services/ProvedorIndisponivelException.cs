@@ -5,10 +5,9 @@ namespace CarteiraFinanceira.Api.Services;
 /// "symbol not found": daily limit reached, missing or invalid API key, or a
 /// premium-only endpoint. Kept apart so the user sees the real cause.
 /// </summary>
-public sealed class ProvedorIndisponivelException(string mensagem, string? detalhe = null)
+public sealed class ProvedorIndisponivelException(string mensagem)
     : InvalidOperationException(mensagem)
 {
-    public string? Detalhe { get; } = detalhe;
 
     private static readonly string[] SinaisDeLimite =
         ["rate limit", "requests per day", "call frequency", "premium", "spreading out", "thank you for using"];
@@ -23,12 +22,10 @@ public sealed class ProvedorIndisponivelException(string mensagem, string? detal
         var texto = mensagemOriginal.ToLowerInvariant();
         if (SinaisDeLimite.Any(texto.Contains))
             return new ProvedorIndisponivelException(
-                "O limite diário de consultas da Alpha Vantage foi atingido. Ações internacionais e criptomoedas voltam a funcionar amanhã; ações da B3 continuam disponíveis.",
-                mensagemOriginal);
+                "O limite diário de consultas da Alpha Vantage foi atingido. Ações internacionais e criptomoedas voltam a funcionar amanhã; ações da B3 continuam disponíveis.");
         if (SinaisDeChave.Any(texto.Contains))
             return new ProvedorIndisponivelException(
-                "A chave da Alpha Vantage não está configurada ou é inválida. Ações internacionais e criptomoedas ficam indisponíveis até isso ser corrigido.",
-                mensagemOriginal);
+                "A chave da Alpha Vantage não está configurada ou é inválida. Ações internacionais e criptomoedas ficam indisponíveis até isso ser corrigido.");
         return null;
     }
 }
