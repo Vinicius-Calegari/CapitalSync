@@ -19,5 +19,7 @@ WORKDIR /app
 COPY --from=build /app/publish .
 ENV ASPNETCORE_URLS=http://0.0.0.0:10000
 ENV ASPNETCORE_ENVIRONMENT=Production
+# Render's edge fills this header with the visitor's address; the rate limit counts by it.
+ENV LimiteDeConsultas__CabecalhoIpCliente=CF-Connecting-IP
 EXPOSE 10000
 ENTRYPOINT ["dotnet", "CarteiraFinanceira.Api.dll"]

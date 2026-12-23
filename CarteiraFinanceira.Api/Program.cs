@@ -1,6 +1,7 @@
 using CarteiraFinanceira.Api.Services;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using System.Net;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,9 +16,12 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.Wi
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Behind a proxy every request arrives from the proxy's own address, so all visitors would share one limit.
+    // Set this only where the proxy overwrites the header (Render: see Dockerfile.render), or anyone could forge it.
+    var cabecalhoIp = builder.Configuration["LimiteDeConsultas:CabecalhoIpCliente"];
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            partitionKey: Visitante(context, cabecalhoIp),
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 60,
@@ -72,5 +76,10 @@ app.MapControllers();
 app.MapFallbackToFile("index.html").DisableRateLimiting();
 
 app.Run();
+
+static string Visitante(HttpContext context, string? cabecalho) =>
+    !string.IsNullOrEmpty(cabecalho) && IPAddress.TryParse(context.Request.Headers[cabecalho].ToString(), out var ip)
+        ? ip.ToString()
+        : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
 public partial class Program { }
