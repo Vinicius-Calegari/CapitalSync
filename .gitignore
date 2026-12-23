@@ -24,5 +24,8 @@ appsettings.Local.json
 Thumbs.db
 
 # Build outputs and local tool state (never commit)
+node_modules/
+# The front is built from web/ into here
+CarteiraFinanceira.Api/wwwroot/
 artifacts/
 .appdata/
