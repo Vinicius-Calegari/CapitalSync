@@ -13,11 +13,11 @@ public class InicioController : ControllerBase
         {
             projeto = "CapitalSync",
             descricao = "Aplicacao full stack em C# com painel web, consultas multiplas e historico de precos.",
-            provedor = "Alpha Vantage + brapi",
+            provedor = "brapi, Twelve Data, CoinGecko e Alpha Vantage",
             stack = new[]
             {
                 "ASP.NET Core Web API",
-                "HTML, CSS e JavaScript",
+                "React, TypeScript, Three.js e GSAP",
                 "HttpClient",
                 "System.Text.Json"
             }

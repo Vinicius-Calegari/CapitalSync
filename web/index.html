@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CapitalSync · Cotações e histórico de ativos</title>
+    <meta name="description" content="Cotações de ações da B3, dos EUA e criptomoedas, com o histórico em 3D e uma API própria em C#." />
+    <meta name="theme-color" content="#f4f6f2" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function (d) {
+        var t
+        try { t = localStorage.getItem('capitalsync-tema') } catch (e) {}
+        if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        d.dataset.theme = t
+      })(document.documentElement)
+    </script>
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content="CapitalSync · Cotações e histórico de ativos" />
+    <meta property="og:description" content="Cotações de ações da B3, dos EUA e criptomoedas, com o histórico em 3D e uma API própria em C#." />
+    <meta property="og:url" content="https://vinicius-calegari.github.io/CapitalSync/" />
+    <meta property="og:image" content="https://vinicius-calegari.github.io/CapitalSync/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="CapitalSync mostrando a cotação e o gráfico de um ativo" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

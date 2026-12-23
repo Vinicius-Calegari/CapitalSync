@@ -23,3 +23,20 @@ jobs:
         run: dotnet build CarteiraFinanceira.Api/CarteiraFinanceira.Api.csproj --configuration Release --no-restore
       - name: Test
         run: dotnet test CarteiraFinanceira.Api.Tests/CarteiraFinanceira.Api.Tests.csproj --configuration Release --no-restore --verbosity normal
+
+  front:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

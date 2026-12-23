@@ -9,6 +9,9 @@ builder.Services.AddControllers();
 builder.Services.AddMemoryCache();
 builder.Services.AddHealthChecks();
 builder.Services.AddProblemDetails();
+// The same front is also published on GitHub Pages, which opens instantly while this free server wakes up.
+var origens = builder.Configuration.GetSection("Cors:Origens").Get<string[]>() ?? ["https://vinicius-calegari.github.io"];
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.WithOrigins(origens).WithMethods("GET")));
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -57,6 +60,8 @@ app.UseExceptionHandler(exceptionHandlerApp =>
 });
 
 app.UseHttpsRedirection();
+// Before the rate limiter, so a refused request still tells the browser why.
+app.UseCors();
 app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();

@@ -6,7 +6,9 @@
 ![CI](https://img.shields.io/github/actions/workflow/status/Vinicius-Calegari/CapitalSync/dotnet-ci.yml?label=build)
 [![Produção](https://img.shields.io/badge/produção-Render-46E3B7)](https://capitalsync-7rpj.onrender.com)
 
-**Demo:** https://capitalsync-7rpj.onrender.com
+**Demo:** https://vinicius-calegari.github.io/CapitalSync/ (abre na hora, enquanto a API gratuita acorda) ou https://capitalsync-7rpj.onrender.com
+
+O histórico aparece em **3D** (candles e volume sobre um guilhochê desenhado por shader), com comparação de até três ativos e uma animação que mostra o caminho real de cada consulta: cache, fontes tentadas e tempo de cada uma.
 
 **Hospedagem atual:** serviço web Docker no Render, a partir da branch [`deploy/render-free-2026`](https://github.com/Vinicius-Calegari/CapitalSync/tree/deploy/render-free-2026). A API .NET 10 e o frontend compartilham o mesmo domínio; chaves externas ficam nas variáveis de ambiente do Render.
 
@@ -29,7 +31,7 @@ ASP.NET Core API
   │      ├───────────► brapi (B3)
   │      └───────────► Alpha Vantage (mercado global / fallback)
   │
-  └── wwwroot (frontend)
+  └── wwwroot (build de web/: React, TypeScript, Three.js e GSAP)
 ```
 
 O backend concentra resolução de símbolos, chamadas HTTP, normalização dos retornos e cache. O frontend não precisa conhecer detalhes de cada provedor.
@@ -57,15 +59,24 @@ O backend concentra resolução de símbolos, chamadas HTTP, normalização dos 
 
 ## Executar localmente
 
-Requisitos: SDK .NET compatível com o projeto.
+Requisitos: SDK .NET 10 e Node 24.
 
 ```bash
 git clone https://github.com/Vinicius-Calegari/CapitalSync.git
 cd CapitalSync/CarteiraFinanceira.Api
-dotnet restore
 dotnet user-secrets init
 dotnet user-secrets set "AlphaVantage:ApiKey" "SUA_CHAVE"
-dotnet run
+dotnet run --launch-profile http
+```
+
+Em outro terminal:
+
+```bash
+cd CapitalSync/web
+npm install
+npm run dev    # http://localhost:3008, falando com a API acima
+npm test
+npm run build  # gera CarteiraFinanceira.Api/wwwroot
 ```
 
 Em containers/produção use `AlphaVantage__ApiKey`.

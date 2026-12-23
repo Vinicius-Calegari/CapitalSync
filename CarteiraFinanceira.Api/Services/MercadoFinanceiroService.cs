@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using CarteiraFinanceira.Api.Models;
@@ -46,8 +47,13 @@ public partial class MercadoFinanceiroService(HttpClient httpClient, IConfigurat
         var codigo = NormalizarAtivo(ativo);
         var periodoSeguro = Math.Clamp(periodoDias, 7, 180);
         var cacheKey = $"detalhe:{codigo}:{periodoSeguro}";
-        if (_memoryCache.TryGetValue(cacheKey, out ConsultaAtivoDetalhadaResponse? cache) && cache is not null) return cache;
-        var resultado = await ResolverConsultaAsync(codigo, periodoSeguro);
+        var cronometro = Stopwatch.StartNew();
+        if (_memoryCache.TryGetValue(cacheKey, out ConsultaAtivoDetalhadaResponse? cache) && cache is not null)
+            return new ConsultaAtivoDetalhadaResponse { Ativo = cache.Ativo, Intervalo = cache.Intervalo, PeriodoDias = cache.PeriodoDias, Historico = cache.Historico, Rastro = cache.Rastro, DoCache = true, DuracaoMs = (int)cronometro.ElapsedMilliseconds };
+        var rastro = new List<EtapaConsultaResponse>();
+        var resultado = await ResolverConsultaAsync(codigo, periodoSeguro, rastro);
+        resultado.Rastro = rastro;
+        resultado.DuracaoMs = (int)cronometro.ElapsedMilliseconds;
         _memoryCache.Set(cacheKey, resultado, TimeSpan.FromMinutes(5));
         _memoryCache.Set($"resumo:{codigo}", resultado.Ativo, TimeSpan.FromMinutes(5));
         return resultado;
@@ -67,7 +73,22 @@ public partial class MercadoFinanceiroService(HttpClient httpClient, IConfigurat
         return resposta;
     }
 
-    private async Task<ConsultaAtivoDetalhadaResponse> ResolverConsultaAsync(string ativo, int periodoDias)
+    private static async Task<ConsultaAtivoDetalhadaResponse> MedirAsync(List<EtapaConsultaResponse> rastro, string fonte, Func<Task<ConsultaAtivoDetalhadaResponse>> consulta)
+    {
+        var cronometro = Stopwatch.StartNew();
+        var resultado = "falhou";
+        try
+        {
+            var resposta = await consulta();
+            resultado = "ok";
+            return resposta;
+        }
+        catch (ProvedorIndisponivelException) { resultado = "indisponivel"; throw; }
+        catch (KeyNotFoundException) { resultado = "nao-encontrado"; throw; }
+        finally { rastro.Add(new EtapaConsultaResponse(fonte, resultado, (int)cronometro.ElapsedMilliseconds)); }
+    }
+
+    private async Task<ConsultaAtivoDetalhadaResponse> ResolverConsultaAsync(string ativo, int periodoDias, List<EtapaConsultaResponse> rastro)
     {
         // A provider refusal (limit, key) is remembered so the final error tells
         // the real cause instead of "not found".
@@ -75,43 +96,43 @@ public partial class MercadoFinanceiroService(HttpClient httpClient, IConfigurat
 
         if (PareceCriptomoeda(ativo))
         {
-            try { return await ConsultarCriptoCoinGeckoAsync(ativo, periodoDias); }
+            try { return await MedirAsync(rastro, "CoinGecko", () => ConsultarCriptoCoinGeckoAsync(ativo, periodoDias)); }
             catch (ProvedorIndisponivelException ex) { recusa = ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
 
             if (_twelveDataApiKey is not null)
             {
-                try { return await ConsultarAcaoTwelveDataAsync(ativo, periodoDias, cripto: true); }
+                try { return await MedirAsync(rastro, "Twelve Data", () => ConsultarAcaoTwelveDataAsync(ativo, periodoDias, cripto: true)); }
                 catch (ProvedorIndisponivelException ex) { recusa = ex; }
                 catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
             }
 
-            try { return await ConsultarCriptomoedaAsync(ativo, periodoDias); }
+            try { return await MedirAsync(rastro, "Alpha Vantage", () => ConsultarCriptomoedaAsync(ativo, periodoDias)); }
             catch (ProvedorIndisponivelException ex) { recusa ??= ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
         }
 
         if (PareceTickerB3(ativo))
         {
-            try { return await ConsultarAcaoBrasileiraAsync(ativo, periodoDias); }
+            try { return await MedirAsync(rastro, "brapi", () => ConsultarAcaoBrasileiraAsync(ativo, periodoDias)); }
             catch (ProvedorIndisponivelException ex) { recusa = ex; } // a B3 ticker: the brapi reason is the one that matters
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
         }
 
         if (_twelveDataApiKey is not null && !PareceCriptomoeda(ativo))
         {
-            try { return await ConsultarAcaoTwelveDataAsync(ativo, periodoDias); }
+            try { return await MedirAsync(rastro, "Twelve Data", () => ConsultarAcaoTwelveDataAsync(ativo, periodoDias)); }
             catch (ProvedorIndisponivelException ex) { recusa ??= ex; }
             catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException or JsonException) { }
         }
 
-        try { return await ConsultarAcaoInternacionalAsync(ativo, periodoDias); }
+        try { return await MedirAsync(rastro, "Alpha Vantage", () => ConsultarAcaoInternacionalAsync(ativo, periodoDias)); }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or HttpRequestException)
         {
             if (ex is ProvedorIndisponivelException provedor) recusa ??= provedor;
             if (!PareceTickerB3(ativo))
             {
-                try { return await ConsultarAcaoBrasileiraAsync(ativo, periodoDias); }
+                try { return await MedirAsync(rastro, "brapi", () => ConsultarAcaoBrasileiraAsync(ativo, periodoDias)); }
                 catch (Exception brEx) when (brEx is KeyNotFoundException or InvalidOperationException or HttpRequestException) { }
             }
             if (recusa is not null) throw recusa;
