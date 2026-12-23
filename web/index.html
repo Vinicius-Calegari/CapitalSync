@@ -14,7 +14,7 @@
       (function (d) {
         var t
         try { t = localStorage.getItem('capitalsync-tema') } catch (e) {}
-        if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        if (!t) t = 'light' // claro por padrão; o escuro é escolha no botão
         d.dataset.theme = t
       })(document.documentElement)
     </script>
